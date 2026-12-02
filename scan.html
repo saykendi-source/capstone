@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1720">
+<title>Presensi Lab</title>
+<script src="config.js"></script>
+<style>
+  :root { --bg:#f4f6f9; --card:#fff; --line:#e2e7ee; --text:#17202b; --muted:#66768a; --accent:#14a06b; --accent2:#e6f6ef; --warn:#c77700; --warnbg:#fff4e0; --err:#c62828; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width:460px; margin:0 auto; padding:20px 16px 40px; display:flex; flex-direction:column; gap:14px; }
+  header h1 { margin:0; font-size:20px; }
+  header p { margin:2px 0 0; color:var(--muted); font-size:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; }
+  .label { color:var(--muted); font-size:13px; }
+  .big { font-size:34px; font-weight:700; font-variant-numeric: tabular-nums; }
+  .row { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+  .progress { height:10px; background:var(--line); border-radius:5px; overflow:hidden; margin:10px 0 6px; }
+  .progress > div { height:100%; background:var(--accent); }
+  button { width:100%; font:inherit; font-weight:700; padding:14px; border-radius:12px; border:none; cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; }
+  button.secondary { background:var(--card); color:var(--text); border:1px solid var(--line); }
+  button.danger { background:#fdecec; color:var(--err); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .stack { display:flex; flex-direction:column; gap:10px; }
+  input { width:100%; font:inherit; padding:13px; border-radius:12px; border:1px solid var(--line); }
+  .msg { padding:12px 14px; border-radius:12px; font-size:15px; }
+  .msg.ok { background:var(--accent2); color:#0b6b46; }
+  .msg.err { background:#fdecec; color:var(--err); }
+  .msg.warn { background:var(--warnbg); color:var(--warn); font-weight:600; }
+  .hint { color:var(--muted); font-size:14px; line-height:1.5; }
+  .pill { display:inline-block; padding:3px 10px; border-radius:99px; font-size:12px; font-weight:700; }
+  .pill.on { background:var(--accent2); color:#0b6b46; }
+  .pill.off { background:var(--line); color:var(--muted); }
+  .hidden { display:none !important; }
+  small { color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="labName">Presensi Lab</h1>
+    <p id="who">Memuat…</p>
+  </header>
+
+  <div id="msg" class="msg hidden"></div>
+
+  <!-- Pendaftaran pertama kali -->
+  <section id="regCard" class="card stack hidden">
+    <b>Daftarkan HP ini</b>
+    <div class="hint">Masukkan NIM Anda. HP ini akan terikat ke NIM tersebut, jadi presensi hanya bisa dilakukan dari HP ini. Gunakan selalu browser yang sama.</div>
+    <input id="nimIn" inputmode="numeric" placeholder="NIM" autocomplete="off">
+    <button class="primary" id="regBtn">Daftar</button>
+  </section>
+
+  <!-- Status sesi -->
+  <section id="sesiCard" class="card hidden">
+    <div class="row"><span class="label">Status</span><span id="pill" class="pill off">Tidak di lab</span></div>
+    <div id="sesiBody"></div>
+  </section>
+
+  <!-- Aksi dengan token QR -->
+  <section id="actCard" class="card stack hidden">
+    <div class="hint" id="actHint"></div>
+    <button class="primary" id="verifyBtn">Saya masih di lab</button>
+    <button class="secondary" id="outBtn">Check-out</button>
+    <button class="danger hidden" id="outConfirm">Yakin check-out sekarang?</button>
+    <small id="tokenLeft"></small>
+  </section>
+
+  <!-- Rekap minggu -->
+  <section id="weekCard" class="card hidden">
+    <div class="row"><span class="label">Minggu ini</span><span class="label" id="weekRange"></span></div>
+    <div class="row"><span class="big" id="weekTotal">0 m</span><span id="weekTarget" class="label"></span></div>
+    <div class="progress"><div id="weekBar" style="width:0"></div></div>
+    <small id="weekNote"></small>
+  </section>
+
+  <section class="card hint" id="howto">
+    <b>Cara presensi</b><br>
+    1. Saat tiba: scan QR di layar lab → otomatis check-in.<br>
+    2. Saat diminta (muncul di HP &amp; layar lab): scan QR lagi → “Saya masih di lab”.<br>
+    3. Saat pulang: scan QR → “Check-out”.<br>
+    Sesi di bawah <span id="minTxt">30</span> menit tidak dihitung. Lupa check-out = jam hanya dihitung sampai scan terakhir.
+  </section>
+</main>
+
+<script>
+const LS_DEV = 'presensiLab.deviceId', LS_NIM = 'presensiLab.nim';
+const TOKEN_LIFE = 60; // detik, perkiraan aman (server menerima ±60–90 dtk)
+let deviceId = localStorage.getItem(LS_DEV);
+if (!deviceId) {
+  deviceId = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()).replace(/-/g, '');
+  localStorage.setItem(LS_DEV, deviceId);
+}
+let nim = localStorage.getItem(LS_NIM);
+let st = null, pending = null, alerted = false;
+const $ = id => document.getElementById(id);
+$('labName').textContent = 'Presensi ' + LAB_NAME;
+
+// Ambil token dari URL lalu hapus agar refresh tidak memakai token lama.
+(function readToken() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get('s') && h.get('t')) pending = { step: Number(h.get('s')), token: h.get('t'), at: Date.now() };
+  history.replaceState(null, '', location.pathname);
+})();
+
+function show(id, on) { $(id).classList.toggle('hidden', !on); }
+function msg(text, kind) {
+  const el = $('msg');
+  el.textContent = text; el.className = 'msg ' + (kind || 'ok');
+  show('msg', !!text);
+}
+function tokenAlive() { return pending && (Date.now() - pending.at) / 1000 < TOKEN_LIFE; }
+
+async function register() {
+  const v = $('nimIn').value.trim();
+  if (!v) return;
+  $('regBtn').disabled = true;
+  try {
+    st = await api({ action: 'register', nim: v, deviceId });
+    nim = v; localStorage.setItem(LS_NIM, nim);
+    show('regCard', false);
+    msg('HP berhasil didaftarkan untuk ' + st.nama + '.', 'ok');
+    await afterStatus();
+  } catch (e) { msg(e.message, 'err'); }
+  $('regBtn').disabled = false;
+}
+
+async function loadStatus() {
+  try { st = await api({ action: 'status', nim, deviceId }); render(); }
+  catch (e) { msg(e.message, 'err'); }
+}
+
+async function doScan(mode) {
+  if (!tokenAlive()) { msg('QR sudah kedaluwarsa. Scan ulang QR di layar lab.', 'err'); pending = null; render(); return; }
+  ['verifyBtn', 'outBtn', 'outConfirm'].forEach(id => $(id).disabled = true);
+  try {
+    const r = await api({ action: 'scan', nim, deviceId, step: pending.step, token: pending.token, mode });
+    st = r; pending = null; alerted = false;
+    msg(r.message, r.result === 'restart' || r.result === 'cut' ? 'warn' : 'ok');
+    if (navigator.vibrate) navigator.vibrate(80);
+  } catch (e) { msg(e.message, 'err'); pending = null; }
+  ['verifyBtn', 'outBtn', 'outConfirm'].forEach(id => $(id).disabled = false);
+  render();
+}
+
+// Setelah tahu status: kalau datang dari QR & belum ada sesi → langsung check-in.
+async function afterStatus() {
+  render();
+  if (pending && st && !st.sesi) await doScan('auto');
+}
+
+function render() {
+  if (!st) return;
+  $('who').textContent = `${st.nama} · ${st.nim}${st.kelompok ? ' · ' + st.kelompok : ''}`;
+  $('minTxt').textContent = st.minSession;
+  show('sesiCard', true); show('weekCard', true);
+
+  const s = st.sesi;
+  const pill = $('pill');
+  if (s) {
+    pill.textContent = 'Di lab'; pill.className = 'pill on';
+    const el = Math.min((Date.now() - s.checkin) / 60000, st.maxSession);
+    let html = `<div class="big">${fmtDur(el)}</div><small>Check-in ${fmtHM(s.checkin)} · scan terakhir ${fmtHM(s.lastProof)}</small>`;
+    if (s.overdue) {
+      html += `<div class="msg warn" style="margin-top:10px">Verifikasi terlewat. Sesi hanya dihitung sampai ${fmtHM(s.nextDue)}. Scan QR untuk memulai sesi baru.</div>`;
+    } else if (s.verifyDue) {
+      const dl = s.nextDue + st.graceMin * 60000;
+      html += `<div class="msg warn" style="margin-top:10px">Scan ulang QR di layar lab sebelum ${fmtHM(dl)} agar sesi tetap dihitung.</div>`;
+      if (!alerted) { alerted = true; navigator.vibrate?.([200, 100, 200]); document.title = '⚠ Scan ulang QR!'; }
+    } else { document.title = 'Presensi Lab'; }
+    $('sesiBody').innerHTML = html;
+  } else {
+    pill.textContent = 'Tidak di lab'; pill.className = 'pill off';
+    $('sesiBody').innerHTML = `<div class="hint" style="margin-top:8px">Scan QR di layar lab untuk check-in.</div>`;
+    document.title = 'Presensi Lab';
+  }
+
+  // Tombol aksi hanya muncul bila ada token QR segar dan sesi sedang berjalan.
+  const act = s && tokenAlive();
+  show('actCard', act);
+  if (act) {
+    $('actHint').textContent = s.overdue
+      ? 'QR terbaca. Pilih “Saya masih di lab” untuk memulai sesi baru, atau check-out.'
+      : 'QR terbaca. Konfirmasi kehadiran atau akhiri sesi.';
+    $('verifyBtn').textContent = s.overdue ? 'Mulai sesi baru' : 'Saya masih di lab';
+  }
+
+  const ws = st.weekStart;
+  $('weekRange').textContent = fmtDate(ws) + ' – ' + fmtDate(ws + 6 * 86400000);
+  let running = 0;
+  if (s && !s.overdue) {
+    const m = Math.min((Date.now() - s.checkin) / 60000, st.maxSession);
+    running = m >= st.minSession ? m : 0;
+  }
+  const total = st.weekMinutes + running;
+  $('weekTotal').textContent = fmtDur(total);
+  $('weekTarget').textContent = 'target ' + fmtDur(st.target);
+  $('weekBar').style.width = Math.min(100, total / st.target * 100) + '%';
+  $('weekNote').textContent = total >= st.target
+    ? '✓ Syarat minggu ini terpenuhi' + (running ? ' (termasuk sesi berjalan, pastikan check-out)' : '')
+    : 'Kurang ' + fmtDur(st.target - total) + (running ? ' (sesi berjalan ikut dihitung sementara)' : '');
+}
+
+$('regBtn').onclick = register;
+$('nimIn').onkeydown = e => { if (e.key === 'Enter') register(); };
+$('verifyBtn').onclick = () => doScan('auto');
+$('outBtn').onclick = () => { show('outBtn', false); show('outConfirm', true); };
+$('outConfirm').onclick = async () => { await doScan('checkout'); show('outConfirm', false); show('outBtn', true); };
+
+setInterval(() => {
+  if (pending) {
+    const left = Math.max(0, Math.ceil(TOKEN_LIFE - (Date.now() - pending.at) / 1000));
+    $('tokenLeft').textContent = left ? `QR berlaku ±${left} detik lagi` : '';
+    if (!left) { pending = null; render(); }
+  }
+  if (st?.sesi) render();
+}, 1000);
+setInterval(() => { if (nim && st?.sesi) loadStatus(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && nim) loadStatus(); });
+
+(async function init() {
+  if (!nim) {
+    $('who').textContent = 'HP belum terdaftar';
+    show('regCard', true);
+    if (pending) msg('Daftarkan HP dulu. Jika QR sudah kedaluwarsa setelah mendaftar, scan ulang untuk check-in.', 'warn');
+    return;
+  }
+  try { st = await api({ action: 'status', nim, deviceId }); await afterStatus(); }
+  catch (e) { msg(e.message, 'err'); $('who').textContent = nim; }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Layar Presensi Lab</title>
+<script src="config.js"></script>
+<script src="lib/qrcode.js"></script>
+<style>
+  :root { --bg:#0f1720; --panel:#17212d; --line:#253344; --text:#e8eef5; --muted:#8a9bb0; --accent:#3ecf8e; --warn:#f5a524; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { display:grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap:3vw; height:100%; padding:3vw; }
+  .qrbox { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2vh; }
+  h1 { margin:0; font-size:clamp(22px, 3vw, 46px); font-weight:700; text-align:center; }
+  .sub { color:var(--muted); font-size:clamp(14px, 1.4vw, 22px); text-align:center; }
+  .qr { background:#fff; padding:2vh; border-radius:18px; width:min(70vh, 45vw); aspect-ratio:1; }
+  .qr img { width:100%; height:100%; image-rendering: pixelated; display:block; }
+  .bar { width:min(70vh, 45vw); height:8px; background:var(--line); border-radius:4px; overflow:hidden; }
+  .bar > div { height:100%; background:var(--accent); transition: width 1s linear; }
+  .side { display:flex; flex-direction:column; gap:2.5vh; min-height:0; }
+  .clock { font-size:clamp(40px, 6vw, 96px); font-weight:700; font-variant-numeric: tabular-nums; line-height:1; }
+  .date { color:var(--muted); font-size:clamp(14px, 1.4vw, 22px); }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:2vh 1.5vw; min-height:0; overflow:hidden; display:flex; flex-direction:column; }
+  .card h2 { margin:0 0 1.2vh; font-size:clamp(16px, 1.5vw, 24px); color:var(--muted); font-weight:600; }
+  .card.warn { border-color: var(--warn); }
+  .card.warn h2 { color: var(--warn); }
+  ul { list-style:none; margin:0; padding:0; overflow:auto; font-size:clamp(15px, 1.4vw, 22px); }
+  li { display:flex; justify-content:space-between; gap:1em; padding:.45em 0; border-bottom:1px solid var(--line); }
+  li span:last-child { color:var(--muted); font-variant-numeric: tabular-nums; white-space:nowrap; }
+  .empty { color:var(--muted); font-style:italic; }
+  .grow { flex:1; }
+  .status { color:var(--muted); font-size:13px; }
+  .status.err { color:#ff6b6b; }
+  #setup { position:fixed; inset:0; background:var(--bg); display:none; align-items:center; justify-content:center; }
+  #setup form { background:var(--panel); padding:32px; border-radius:16px; width:min(520px, 92vw); display:flex; flex-direction:column; gap:14px; }
+  input, button { font:inherit; padding:12px 14px; border-radius:10px; border:1px solid var(--line); background:#0c131b; color:var(--text); }
+  button { background:var(--accent); color:#05210f; border:none; font-weight:700; cursor:pointer; }
+  .tools { position:fixed; right:12px; bottom:10px; display:flex; gap:8px; opacity:.25; }
+  .tools:hover { opacity:1; }
+  .tools button { padding:6px 10px; font-size:12px; background:var(--line); color:var(--text); }
+  @media (max-aspect-ratio: 1/1) {
+    .wrap { grid-template-columns: 1fr; }
+    .qr, .bar { width: min(80vw, 55vh); }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="qrbox">
+    <h1 id="title">Scan untuk Presensi</h1>
+    <div class="sub">Buka kamera HP → scan QR → check-in / check-out</div>
+    <div class="qr"><img id="qr" alt="QR presensi"></div>
+    <div class="bar"><div id="bar"></div></div>
+    <div class="sub">QR berganti otomatis tiap <span id="stepTxt"></span> detik. Foto QR yang dikirim ke orang lain tidak akan berlaku.</div>
+  </section>
+  <section class="side">
+    <div>
+      <div class="clock" id="clock">--:--</div>
+      <div class="date" id="date"></div>
+    </div>
+    <div class="card warn" id="dueCard" style="display:none">
+      <h2>⚠ Perlu scan ulang sekarang</h2>
+      <ul id="dueList"></ul>
+    </div>
+    <div class="card grow">
+      <h2>Di lab sekarang (<span id="nIn">0</span>)</h2>
+      <ul id="inList"><li class="empty">Belum ada yang check-in.</li></ul>
+    </div>
+    <div class="status" id="status">Menyiapkan…</div>
+  </section>
+</div>
+
+<div id="setup">
+  <form id="setupForm">
+    <h2 style="margin:0">Pengaturan layar lab</h2>
+    <div class="sub" style="text-align:left">Masukkan <b>QR_SECRET</b> dari log fungsi <code>setup()</code> di Apps Script. Kunci hanya disimpan di browser PC ini.</div>
+    <input id="secretIn" placeholder="QR_SECRET" autocomplete="off" required>
+    <button type="submit">Simpan &amp; mulai</button>
+  </form>
+</div>
+
+<div class="tools">
+  <button id="fsBtn">Layar penuh</button>
+  <button id="resetBtn">Ganti kunci</button>
+</div>
+
+<script>
+const KEY = 'presensiLab.qrSecret';
+const SCAN_URL = new URL('scan.html', location.href).href.split('#')[0];
+const enc = new TextEncoder();
+let secret = localStorage.getItem(KEY);
+let cryptoKey = null, offset = 0, curStep = -1, curToken = '';
+
+document.getElementById('title').textContent = 'Scan untuk Presensi ' + LAB_NAME;
+document.getElementById('stepTxt').textContent = STEP_SEC;
+
+async function initKey() {
+  cryptoKey = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+}
+async function tokenFor(step) {
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', cryptoKey, enc.encode(LAB_ID + ':' + step)));
+  return [...sig.slice(0, 8)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+const now = () => Date.now() + offset;
+
+// Samakan jam PC dengan server Google, supaya token tetap valid walau jam PC meleset.
+async function syncTime() {
+  try {
+    const t0 = Date.now();
+    const r = await (await fetch(API_URL)).json();
+    const t1 = Date.now();
+    offset = r.now - (t0 + t1) / 2;
+    setStatus('Jam tersinkron dengan server (selisih ' + Math.round(offset / 1000) + ' dtk).');
+  } catch (e) { setStatus('Gagal sinkron jam: ' + e.message, true); }
+}
+
+function setStatus(msg, err) {
+  const el = document.getElementById('status');
+  el.textContent = msg; el.className = 'status' + (err ? ' err' : '');
+}
+
+async function tick() {
+  const t = now();
+  const step = Math.floor(t / 1000 / STEP_SEC);
+  if (step !== curStep) {
+    curStep = step;
+    curToken = await tokenFor(step);
+    const qr = qrcode(0, 'M');
+    qr.addData(SCAN_URL + '#s=' + step + '&t=' + curToken);
+    qr.make();
+    document.getElementById('qr').src = qr.createDataURL(10, 2);
+  }
+  const remain = STEP_SEC - (t / 1000) % STEP_SEC;
+  document.getElementById('bar').style.width = (remain / STEP_SEC * 100) + '%';
+  const d = new Date(t);
+  document.getElementById('clock').textContent =
+    d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' });
+  document.getElementById('date').textContent =
+    d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' });
+}
+
+async function refreshInfo() {
+  if (curStep < 0) return;
+  try {
+    const r = await api({ action: 'displayInfo', step: curStep, token: curToken });
+    document.getElementById('nIn').textContent = r.inLab.length;
+    document.getElementById('inList').innerHTML = r.inLab.length
+      ? r.inLab.sort((a, b) => a.since - b.since)
+          .map(x => `<li><span>${esc(x.nama)} <small style="color:var(--muted)">${esc(x.kelompok)}</small></span><span>sejak ${fmtHM(x.since)}</span></li>`).join('')
+      : '<li class="empty">Belum ada yang check-in.</li>';
+    document.getElementById('dueCard').style.display = r.due.length ? '' : 'none';
+    document.getElementById('dueList').innerHTML = r.due
+      .map(x => `<li><span>${esc(x.nama)}</span><span>batas ${fmtHM(x.deadline)}</span></li>`).join('');
+    setStatus('Terhubung · diperbarui ' + fmtHM(now()));
+  } catch (e) { setStatus('Gagal memuat daftar: ' + e.message, true); }
+}
+
+async function start() {
+  await initKey();
+  await syncTime();
+  await tick();
+  setInterval(tick, 1000);
+  refreshInfo();
+  setInterval(refreshInfo, 30000);
+  setInterval(syncTime, 10 * 60000);
+}
+
+document.getElementById('setupForm').onsubmit = e => {
+  e.preventDefault();
+  secret = document.getElementById('secretIn').value.trim();
+  localStorage.setItem(KEY, secret);
+  document.getElementById('setup').style.display = 'none';
+  start();
+};
+document.getElementById('resetBtn').onclick = () => {
+  if (confirm('Hapus QR_SECRET dari PC ini?')) { localStorage.removeItem(KEY); location.reload(); }
+};
+document.getElementById('fsBtn').onclick = () => document.documentElement.requestFullscreen?.();
+
+if (secret) start();
+else document.getElementById('setup').style.display = 'flex';
+</script>
+</body>
+</html>
