@@ -78,13 +78,6 @@
     <small id="weekNote"></small>
   </section>
 
-  <section class="card hint" id="howto">
-    <b>Cara presensi</b><br>
-    1. Saat tiba: scan QR di layar lab → otomatis check-in.<br>
-    2. Saat diminta (muncul di HP &amp; layar lab): scan QR lagi → “Saya masih di lab”.<br>
-    3. Saat pulang: scan QR → “Check-out”.<br>
-    Sesi di bawah <span id="minTxt">30</span> menit tidak dihitung. Lupa check-out = jam hanya dihitung sampai scan terakhir.
-  </section>
 </main>
 
 <script>
@@ -156,7 +149,6 @@ async function afterStatus() {
 function render() {
   if (!st) return;
   $('who').textContent = `${st.nama} · ${st.nim}${st.kelompok ? ' · ' + st.kelompok : ''}`;
-  $('minTxt').textContent = st.minSession;
   show('sesiCard', true); show('weekCard', true);
 
   const s = st.sesi;
