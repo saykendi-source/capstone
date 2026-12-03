@@ -6,24 +6,33 @@
 <title>Rekap Presensi Lab Capstone</title>
 <script src="config.js"></script>
 <style>
-  :root { --bg:#f4f6f9; --card:#fff; --line:#e2e7ee; --text:#17202b; --muted:#66768a; --ok:#14a06b; --okbg:#e6f6ef; --bad:#c62828; --badbg:#fdecec; --mid:#c77700; --midbg:#fff4e0; }
+  :root { --bg:#f4f6f9; --card:#fff; --line:#e2e7ee; --text:#17202b; --muted:#66768a; --ok:#14a06b; --okbg:#e6f6ef; --bad:#c62828; --badbg:#fdecec; --mid:#c77700; --midbg:#fff4e0; --live:#1d5bd8; --livebg:#e7f0ff; }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size:14px; }
-  main { max-width:1100px; margin:0 auto; padding:24px 16px 48px; }
+  main { max-width:1180px; margin:0 auto; padding:24px 16px 48px; }
   h1 { margin:0 0 4px; font-size:22px; }
   .sub { color:var(--muted); margin-bottom:18px; }
   .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:16px; }
+  .ctl { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
   input, select, button { font:inherit; padding:8px 12px; border-radius:8px; border:1px solid var(--line); background:#fff; color:var(--text); }
   button { cursor:pointer; }
   button.primary { background:var(--text); color:#fff; border-color:var(--text); }
+  .tabs { display:inline-flex; border:1px solid var(--line); border-radius:9px; overflow:hidden; background:#fff; }
+  .tabs button { border:none; border-radius:0; padding:8px 16px; font-weight:600; color:var(--muted); }
+  .tabs button.on { background:var(--text); color:#fff; }
   .spacer { flex:1; }
   .stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:10px; margin-bottom:16px; }
   .stat { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
   .stat b { display:block; font-size:26px; font-variant-numeric:tabular-nums; }
   .stat span { color:var(--muted); }
-  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .tablewrap { overflow-x:auto; border:1px solid var(--line); border-radius:12px; background:var(--card); }
+  table { width:100%; border-collapse:collapse; }
   th, td { padding:10px 12px; text-align:left; border-bottom:1px solid var(--line); vertical-align:middle; }
-  th { background:#fafbfc; color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.03em; cursor:pointer; user-select:none; }
+  th { background:#fafbfc; color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.03em; user-select:none; white-space:nowrap; }
+  th[data-k] { cursor:pointer; }
+  th.wk { text-align:center; cursor:pointer; }
+  th.wk small { display:block; text-transform:none; letter-spacing:0; font-weight:400; }
+  th.wk:hover { color:var(--text); }
   td.num { font-variant-numeric:tabular-nums; white-space:nowrap; }
   tr.main:hover { background:#fafbfc; cursor:pointer; }
   .prog { width:140px; height:8px; background:var(--line); border-radius:4px; overflow:hidden; }
@@ -32,12 +41,21 @@
   .tag.ok { background:var(--okbg); color:var(--ok); }
   .tag.bad { background:var(--badbg); color:var(--bad); }
   .tag.mid { background:var(--midbg); color:var(--mid); }
-  .tag.live { background:#e7f0ff; color:#1d5bd8; }
+  .tag.live { background:var(--livebg); color:var(--live); }
+  td.cell { text-align:center; padding:6px 8px; }
+  .wcell { display:inline-block; min-width:78px; padding:5px 8px; border-radius:8px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .wcell.ok { background:var(--okbg); color:var(--ok); }
+  .wcell.mid { background:var(--midbg); color:var(--mid); }
+  .wcell.bad { background:var(--badbg); color:var(--bad); }
+  .wcell.run { background:var(--livebg); color:var(--live); }
+  .wcell.fut { color:#b5bfcc; font-weight:400; }
   tr.detail td { background:#fafbfc; padding:6px 12px 14px 32px; }
   .detail table { border:none; background:transparent; }
   .detail th, .detail td { padding:5px 10px; border-bottom:1px dashed var(--line); font-size:13px; }
-  .detail th { background:transparent; cursor:default; }
+  .detail th { background:transparent; }
   .muted { color:var(--muted); }
+  .legend { display:flex; flex-wrap:wrap; gap:14px; color:var(--muted); margin-top:10px; font-size:13px; align-items:center; }
+  .legend .wcell { min-width:0; padding:2px 8px; font-size:12px; }
   .link { background:none; border:none; color:var(--bad); padding:0; font-size:12px; text-decoration:underline; }
   #err { color:var(--bad); margin:8px 0; }
   #login { max-width:380px; margin:12vh auto; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:24px; display:flex; flex-direction:column; gap:10px; }
@@ -58,44 +76,43 @@
   <div class="sub" id="subtitle"></div>
 
   <div class="bar">
-    <button id="prev">‹ Minggu lalu</button>
-    <input type="date" id="week">
-    <button id="next">Minggu depan ›</button>
-    <button id="today">Minggu ini</button>
+    <div class="tabs"><button id="tabW" class="on">Mingguan</button><button id="tabM">Bulanan</button></div>
+    <div class="ctl" id="weekCtl">
+      <button id="prev">‹</button>
+      <input type="date" id="week">
+      <button id="next">›</button>
+      <button id="today">Minggu ini</button>
+    </div>
+    <div class="ctl hidden" id="monthCtl">
+      <button id="mprev">‹</button>
+      <input type="month" id="month">
+      <button id="mnext">›</button>
+      <button id="mtoday">Bulan ini</button>
+    </div>
     <span class="spacer"></span>
     <select id="grp"><option value="">Semua kelompok</option></select>
-    <input id="q" placeholder="Cari nama / NIM">
+    <input id="q" placeholder="Cari nama / NIM" style="width:170px">
     <label><input type="checkbox" id="onlyBad"> Hanya yang belum</label>
     <button id="reload">Muat ulang</button>
     <button id="csv">Ekspor CSV</button>
     <button id="logout">Keluar</button>
   </div>
 
-  <div class="stats">
-    <div class="stat"><b id="sTotal">0</b><span>Peserta</span></div>
-    <div class="stat"><b id="sOk" style="color:var(--ok)">0</b><span>Sudah ≥ target</span></div>
-    <div class="stat"><b id="sBad" style="color:var(--bad)">0</b><span>Belum memenuhi</span></div>
-    <div class="stat"><b id="sLive" style="color:#1d5bd8">0</b><span>Sedang di lab</span></div>
-    <div class="stat"><b id="sUnreg" class="muted">0</b><span>HP belum terdaftar</span></div>
-  </div>
-
+  <div class="stats" id="stats"></div>
   <div id="err"></div>
-  <table>
-    <thead><tr>
-      <th data-k="nim">NIM</th><th data-k="nama">Nama</th><th data-k="kelompok">Kelompok</th>
-      <th data-k="menit">Total</th><th>Progres</th><th data-k="sesi">Sesi</th><th>Status</th>
-    </tr></thead>
-    <tbody id="tb"><tr><td colspan="7" class="muted">Memuat…</td></tr></tbody>
-  </table>
-  <p class="muted">Klik baris untuk melihat detail sesi. Sesi yang masih berjalan belum masuk total sampai check-out.</p>
+  <div class="tablewrap"><table>
+    <thead id="th"></thead>
+    <tbody id="tb"><tr><td class="muted">Memuat…</td></tr></tbody>
+  </table></div>
+  <div class="legend" id="legend"></div>
 </main>
 
 <script>
 const LS_KEY = 'presensiLab.adminKey';
-let adminKey = localStorage.getItem(LS_KEY);
-let data = null, open = new Set(), sortK = 'kelompok', sortDir = 1;
-const $ = id => document.getElementById(id);
 const DAY = 86400000, TZ = 7 * 3600000;
+let adminKey = localStorage.getItem(LS_KEY);
+let mode = 'week', data = null, mdata = null, open = new Set(), sortK = 'kelompok', sortDir = 1;
+const $ = id => document.getElementById(id);
 
 // Senin 00:00 WIB untuk tanggal tertentu (ms)
 function mondayOf(ms) {
@@ -103,54 +120,104 @@ function mondayOf(ms) {
   const dow = (t.getUTCDay() + 6) % 7;
   return Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate() - dow) - TZ;
 }
-function toInput(ms) { return new Date(ms + TZ).toISOString().slice(0, 10); }
-function fromInput(v) { return Date.parse(v + 'T00:00:00+07:00'); }
+const toInput = ms => new Date(ms + TZ).toISOString().slice(0, 10);
+const fromInput = v => Date.parse(v + 'T00:00:00+07:00');
+const monthOf = ms => new Date(ms + TZ).toISOString().slice(0, 7);
+function shiftMonth(ym, d) {
+  const [y, m] = ym.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1 + d, 1));
+  return t.toISOString().slice(0, 7);
+}
+function monthName(ym) {
+  const [y, m] = ym.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+}
+const shortDate = ms => new Date(ms).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', timeZone: 'Asia/Jakarta' });
 
 let weekStart = mondayOf(Date.now());
+let month = monthOf(Date.now());
 
-async function load() {
+/* ---------------- Umum ---------------- */
+function setMode(m) {
+  mode = m;
+  $('tabW').classList.toggle('on', m === 'week');
+  $('tabM').classList.toggle('on', m === 'month');
+  $('weekCtl').classList.toggle('hidden', m !== 'week');
+  $('monthCtl').classList.toggle('hidden', m !== 'month');
+  sortK = 'kelompok'; sortDir = 1;
+  load();
+}
+function load() { return mode === 'week' ? loadWeek() : loadMonth(); }
+
+function handleErr(e) {
+  if (/admin/i.test(e.message)) { localStorage.removeItem(LS_KEY); showLogin(e.message); return; }
+  $('err').textContent = e.message;
+}
+function fillGroups(rows) {
+  const groups = [...new Set(rows.map(r => r.kelompok).filter(Boolean))].sort();
+  const cur = $('grp').value;
+  $('grp').innerHTML = '<option value="">Semua kelompok</option>' + groups.map(g => `<option ${g === cur ? 'selected' : ''}>${esc(g)}</option>`).join('');
+}
+function baseFilter(list) {
+  const g = $('grp').value, q = $('q').value.trim().toLowerCase();
+  return list.filter(r => !g || r.kelompok === g)
+    .filter(r => !q || String(r.nama).toLowerCase().includes(q) || r.nim.includes(q));
+}
+function sorter(get) {
+  return (a, b) => {
+    const va = get(a, sortK), vb = get(b, sortK);
+    return (va > vb ? 1 : va < vb ? -1 : String(a.nama).localeCompare(String(b.nama))) * sortDir;
+  };
+}
+function stats(items) {
+  $('stats').innerHTML = items.map(([v, label, color]) =>
+    `<div class="stat"><b style="color:${color || 'inherit'}">${v}</b><span>${label}</span></div>`).join('');
+}
+function download(lines, name) {
+  const csv = '﻿' + lines.map(l => l.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = name; a.click();
+}
+
+/* ---------------- Mingguan ---------------- */
+async function loadWeek() {
   $('err').textContent = '';
   $('week').value = toInput(weekStart);
   try {
     data = await api({ action: 'rekap', adminKey, weekStart });
-    const groups = [...new Set(data.rows.map(r => r.kelompok).filter(Boolean))].sort();
-    const cur = $('grp').value;
-    $('grp').innerHTML = '<option value="">Semua kelompok</option>' + groups.map(g => `<option ${g === cur ? 'selected' : ''}>${esc(g)}</option>`).join('');
+    fillGroups(data.rows);
     $('subtitle').textContent = `${LAB_NAME} · ${fmtDate(data.weekStart)} – ${fmtDate(data.weekStart + 6 * DAY)} · target ${fmtDur(data.target)} per minggu`;
-    render();
-  } catch (e) {
-    if (/admin/i.test(e.message)) { localStorage.removeItem(LS_KEY); showLogin(e.message); return; }
-    $('err').textContent = e.message;
-  }
+    renderWeek();
+  } catch (e) { handleErr(e); }
 }
 
-function rows() {
-  const g = $('grp').value, q = $('q').value.trim().toLowerCase(), bad = $('onlyBad').checked;
-  return data.rows
-    .filter(r => !g || r.kelompok === g)
-    .filter(r => !q || String(r.nama).toLowerCase().includes(q) || r.nim.includes(q))
-    .filter(r => !bad || r.menit < data.target)
-    .sort((a, b) => {
-      const va = sortK === 'sesi' ? a.sesi.length : a[sortK], vb = sortK === 'sesi' ? b.sesi.length : b[sortK];
-      return (va > vb ? 1 : va < vb ? -1 : String(a.nama).localeCompare(String(b.nama))) * sortDir;
-    });
+function weekRows() {
+  const bad = $('onlyBad').checked;
+  return baseFilter(data.rows).filter(r => !bad || r.menit < data.target)
+    .sort(sorter((r, k) => k === 'sesi' ? r.sesi.length : r[k]));
 }
 
-function statusTag(r) {
+function weekTag(r) {
   if (r.menit >= data.target) return '<span class="tag ok">Memenuhi</span>';
-  const kurang = `<span class="tag ${r.menit > 0 ? 'mid' : 'bad'}">Kurang ${fmtDur(data.target - r.menit)}</span>`;
-  return kurang + (r.aktif ? ' <span class="tag live">di lab</span>' : '');
+  return `<span class="tag ${r.menit > 0 ? 'mid' : 'bad'}">Kurang ${fmtDur(data.target - r.menit)}</span>` +
+    (r.aktif ? ' <span class="tag live">di lab</span>' : '');
 }
 
-function render() {
+function renderWeek() {
   const all = data.rows;
-  $('sTotal').textContent = all.length;
-  $('sOk').textContent = all.filter(r => r.menit >= data.target).length;
-  $('sBad').textContent = all.filter(r => r.menit < data.target).length;
-  $('sLive').textContent = all.filter(r => r.aktif).length;
-  $('sUnreg').textContent = all.filter(r => !r.terdaftar).length;
+  stats([
+    [all.length, 'Peserta'],
+    [all.filter(r => r.menit >= data.target).length, 'Sudah ≥ target', 'var(--ok)'],
+    [all.filter(r => r.menit < data.target).length, 'Belum memenuhi', 'var(--bad)'],
+    [all.filter(r => r.aktif).length, 'Sedang di lab', 'var(--live)'],
+    [all.filter(r => !r.terdaftar).length, 'HP belum terdaftar', 'var(--muted)']
+  ]);
+  $('th').innerHTML = `<tr><th data-k="nim">NIM</th><th data-k="nama">Nama</th><th data-k="kelompok">Kelompok</th>
+    <th data-k="menit">Total</th><th>Progres</th><th data-k="sesi">Sesi</th><th>Status</th></tr>`;
+  $('legend').innerHTML = 'Klik baris untuk melihat detail sesi. Sesi yang masih berjalan belum masuk total sampai check-out.';
 
-  const list = rows();
+  const list = weekRows();
   if (!list.length) { $('tb').innerHTML = '<tr><td colspan="7" class="muted">Tidak ada data.</td></tr>'; return; }
   $('tb').innerHTML = list.map(r => {
     const pct = Math.min(100, r.menit / data.target * 100);
@@ -162,11 +229,11 @@ function render() {
       <td class="num"><b>${fmtDur(r.menit)}</b></td>
       <td><div class="prog"><div style="width:${pct}%;background:${color}"></div></div></td>
       <td class="num">${r.sesi.length}</td>
-      <td>${statusTag(r)}</td></tr>`;
+      <td>${weekTag(r)}</td></tr>`;
     if (open.has(r.nim)) {
       html += `<tr class="detail"><td colspan="7">
         ${r.sesi.length ? `<table><tr><th>Tanggal</th><th>Check-in</th><th>Check-out</th><th>Dihitung</th><th>Status</th><th>Catatan</th></tr>
-        ${r.sesi.sort((a, b) => a.checkin - b.checkin).map(s => `<tr>
+        ${r.sesi.slice().sort((a, b) => a.checkin - b.checkin).map(s => `<tr>
           <td>${fmtDate(s.checkin)}</td><td class="num">${fmtHM(s.checkin)}</td>
           <td class="num">${s.status === 'OPEN' ? '<span class="tag live">berjalan</span>' : fmtHM(s.checkout)}</td>
           <td class="num">${s.menit == null ? '-' : fmtDur(s.menit)}</td>
@@ -180,21 +247,110 @@ function render() {
   }).join('');
 }
 
-function exportCsv() {
-  const head = ['NIM', 'Nama', 'Kelompok', 'Total Menit', 'Total Jam', 'Jumlah Sesi', 'Memenuhi Target'];
-  const lines = [head].concat(rows().map(r => [r.nim, r.nama, r.kelompok, r.menit, (r.menit / 60).toFixed(2), r.sesi.length, r.menit >= data.target ? 'Ya' : 'Tidak']));
-  const csv = '﻿' + lines.map(l => l.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-  a.download = `presensi-lab_${toInput(data.weekStart)}.csv`;
-  a.click();
+/* ---------------- Bulanan ---------------- */
+async function loadMonth() {
+  $('err').textContent = '';
+  $('month').value = month;
+  try {
+    mdata = await api({ action: 'rekapBulan', adminKey, month });
+    fillGroups(mdata.rows);
+    $('subtitle').textContent = `${LAB_NAME} · ${monthName(month)} · ${mdata.weeks.length} minggu · target ${fmtDur(mdata.target)} per minggu`;
+    renderMonth();
+  } catch (e) { handleErr(e); }
 }
 
+// Status tiap minggu: selesai / berjalan / belum tiba
+function weekState(ws) {
+  const now = Date.now();
+  if (now >= ws + 7 * DAY) return 'done';
+  if (now >= ws) return 'run';
+  return 'fut';
+}
+function monthSummary(r) {
+  const done = mdata.weeks.map((w, i) => [w, i]).filter(([w]) => weekState(w) === 'done');
+  const ok = done.filter(([, i]) => r.minggu[i] >= mdata.target).length;
+  const total = r.minggu.reduce((a, b) => a + b, 0);
+  return { done: done.length, ok, kurang: done.length - ok, total };
+}
+
+function monthRows() {
+  const bad = $('onlyBad').checked;
+  return baseFilter(mdata.rows)
+    .map(r => Object.assign(r, { _s: monthSummary(r) }))
+    .filter(r => !bad || r._s.kurang > 0)
+    .sort(sorter((r, k) => k === 'total' ? r._s.total : k === 'ok' ? r._s.ok : r[k]));
+}
+
+function cell(r, i) {
+  const w = mdata.weeks[i], st = weekState(w), v = r.minggu[i];
+  if (st === 'fut') return '<span class="wcell fut">—</span>';
+  if (st === 'run') {
+    if (v >= mdata.target) return `<span class="wcell ok">${fmtDur(v)}</span>`;
+    return `<span class="wcell run" title="Minggu berjalan">${fmtDur(v)}</span>`;
+  }
+  const cls = v >= mdata.target ? 'ok' : v > 0 ? 'mid' : 'bad';
+  return `<span class="wcell ${cls}">${fmtDur(v)}</span>`;
+}
+
+function renderMonth() {
+  const all = mdata.rows.map(r => Object.assign(r, { _s: monthSummary(r) }));
+  const doneWeeks = mdata.weeks.filter(w => weekState(w) === 'done').length;
+  stats([
+    [all.length, 'Peserta'],
+    [doneWeeks + '/' + mdata.weeks.length, 'Minggu sudah selesai'],
+    [doneWeeks ? all.filter(r => r._s.kurang === 0).length : '-', 'Memenuhi semua minggu', 'var(--ok)'],
+    [doneWeeks ? all.filter(r => r._s.kurang > 0).length : '-', 'Ada minggu kurang', 'var(--bad)'],
+    [all.filter(r => !r.terdaftar).length, 'HP belum terdaftar', 'var(--muted)']
+  ]);
+
+  $('th').innerHTML = `<tr><th data-k="nim">NIM</th><th data-k="nama">Nama</th><th data-k="kelompok">Kelompok</th>
+    ${mdata.weeks.map((w, i) => `<th class="wk" data-week="${w}" title="Buka rekap mingguan">Minggu ${i + 1}<small>${shortDate(w)} – ${shortDate(w + 6 * DAY)}</small></th>`).join('')}
+    <th data-k="ok" style="text-align:center">Memenuhi</th><th data-k="total">Total</th></tr>`;
+  $('legend').innerHTML = `<span class="wcell ok">≥ 3 j</span> memenuhi
+    <span class="wcell mid">kurang</span> belum cukup
+    <span class="wcell bad">0 m</span> tidak hadir
+    <span class="wcell run">berjalan</span> minggu ini, belum selesai
+    <span class="wcell fut">—</span> belum tiba
+    <span>· Klik judul minggu untuk membuka rinciannya. Minggu dihitung Senin–Minggu dan masuk ke bulan tempat hari Seninnya berada.</span>`;
+
+  const list = monthRows();
+  const cols = mdata.weeks.length + 5;
+  if (!list.length) { $('tb').innerHTML = `<tr><td colspan="${cols}" class="muted">Tidak ada data.</td></tr>`; return; }
+  $('tb').innerHTML = list.map(r => {
+    const s = r._s;
+    const okTag = !s.done ? '<span class="muted">-</span>'
+      : `<span class="tag ${s.kurang ? (s.ok ? 'mid' : 'bad') : 'ok'}">${s.ok}/${s.done}</span>`;
+    return `<tr>
+      <td class="num">${esc(r.nim)}</td>
+      <td>${esc(r.nama)}${r.terdaftar ? '' : ' <span class="muted">(HP belum terdaftar)</span>'}${r.aktif ? ' <span class="tag live">di lab</span>' : ''}</td>
+      <td>${esc(r.kelompok)}</td>
+      ${mdata.weeks.map((_, i) => `<td class="cell">${cell(r, i)}</td>`).join('')}
+      <td class="cell">${okTag}</td>
+      <td class="num"><b>${fmtDur(s.total)}</b></td></tr>`;
+  }).join('');
+}
+
+/* ---------------- Ekspor ---------------- */
+function exportCsv() {
+  if (mode === 'week' && data) {
+    const lines = [['NIM', 'Nama', 'Kelompok', 'Total Menit', 'Total Jam', 'Jumlah Sesi', 'Memenuhi Target']]
+      .concat(weekRows().map(r => [r.nim, r.nama, r.kelompok, r.menit, (r.menit / 60).toFixed(2), r.sesi.length, r.menit >= data.target ? 'Ya' : 'Tidak']));
+    download(lines, `presensi-lab_minggu_${toInput(data.weekStart)}.csv`);
+  } else if (mode === 'month' && mdata) {
+    const head = ['NIM', 'Nama', 'Kelompok']
+      .concat(mdata.weeks.map((w, i) => `Minggu ${i + 1} (${toInput(w)}) menit`))
+      .concat(['Minggu memenuhi', 'Minggu selesai', 'Total menit bulan']);
+    const lines = [head].concat(monthRows().map(r =>
+      [r.nim, r.nama, r.kelompok].concat(r.minggu).concat([r._s.ok, r._s.done, r._s.total])));
+    download(lines, `presensi-lab_bulan_${month}.csv`);
+  }
+}
+
+/* ---------------- Event ---------------- */
 function showLogin(err) {
   $('app').classList.add('hidden'); $('login').classList.remove('hidden');
   $('loginErr').textContent = err || '';
 }
-
 $('login').onsubmit = e => {
   e.preventDefault();
   adminKey = $('keyIn').value.trim();
@@ -202,7 +358,21 @@ $('login').onsubmit = e => {
   $('login').classList.add('hidden'); $('app').classList.remove('hidden');
   load();
 };
+$('tabW').onclick = () => mode !== 'week' && setMode('week');
+$('tabM').onclick = () => mode !== 'month' && setMode('month');
+
+$('th').onclick = e => {
+  const wk = e.target.closest('th[data-week]');
+  if (wk) { weekStart = Number(wk.dataset.week); setMode('week'); return; }
+  const th = e.target.closest('th[data-k]');
+  if (!th) return;
+  const k = th.dataset.k;
+  sortDir = sortK === k ? -sortDir : (['menit', 'sesi', 'total', 'ok'].includes(k) ? -1 : 1);
+  sortK = k;
+  mode === 'week' ? renderWeek() : renderMonth();
+};
 $('tb').onclick = async e => {
+  if (mode !== 'week') return;
   const rb = e.target.closest('[data-reset]');
   if (rb) {
     const n = rb.dataset.reset;
@@ -212,18 +382,24 @@ $('tb').onclick = async e => {
     return;
   }
   const tr = e.target.closest('tr.main');
-  if (tr) { const n = tr.dataset.nim; open.has(n) ? open.delete(n) : open.add(n); render(); }
+  if (tr) { const n = tr.dataset.nim; open.has(n) ? open.delete(n) : open.add(n); renderWeek(); }
 };
-document.querySelectorAll('th[data-k]').forEach(th => th.onclick = () => {
-  const k = th.dataset.k; sortDir = sortK === k ? -sortDir : (k === 'menit' || k === 'sesi' ? -1 : 1); sortK = k; render();
+
+$('prev').onclick = () => { weekStart -= 7 * DAY; loadWeek(); };
+$('next').onclick = () => { weekStart += 7 * DAY; loadWeek(); };
+$('today').onclick = () => { weekStart = mondayOf(Date.now()); loadWeek(); };
+$('week').onchange = () => { if ($('week').value) { weekStart = mondayOf(fromInput($('week').value)); loadWeek(); } };
+$('mprev').onclick = () => { month = shiftMonth(month, -1); loadMonth(); };
+$('mnext').onclick = () => { month = shiftMonth(month, 1); loadMonth(); };
+$('mtoday').onclick = () => { month = monthOf(Date.now()); loadMonth(); };
+$('month').onchange = () => { if ($('month').value) { month = $('month').value; loadMonth(); } };
+
+['grp', 'q', 'onlyBad'].forEach(id => $(id).oninput = () => {
+  if (mode === 'week' && data) renderWeek();
+  if (mode === 'month' && mdata) renderMonth();
 });
-$('prev').onclick = () => { weekStart -= 7 * DAY; load(); };
-$('next').onclick = () => { weekStart += 7 * DAY; load(); };
-$('today').onclick = () => { weekStart = mondayOf(Date.now()); load(); };
-$('week').onchange = () => { if ($('week').value) { weekStart = mondayOf(fromInput($('week').value)); load(); } };
-['grp', 'q', 'onlyBad'].forEach(id => $(id).oninput = () => data && render());
 $('reload').onclick = load;
-$('csv').onclick = () => data && exportCsv();
+$('csv').onclick = exportCsv;
 $('logout').onclick = () => { localStorage.removeItem(LS_KEY); adminKey = null; showLogin(); };
 
 if (adminKey) { $('app').classList.remove('hidden'); load(); setInterval(load, 120000); }
